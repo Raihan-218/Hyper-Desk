@@ -42,6 +42,7 @@ def queue_ticket(session: Session, ticket: Ticket) -> None:
     enqueue_ticket(ticket.id)
     ticket.queued_at = datetime.now(UTC)
     session.commit()
+    logger.info("Ticket queued", extra={"ticket_id": str(ticket.id)})
 
 
 def _fail_interrupted_runs(session: Session, now: datetime) -> None:

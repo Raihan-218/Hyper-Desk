@@ -108,6 +108,8 @@ class Workspace(Base):
     name: Mapped[str] = mapped_column(String(120), unique=True)
     # The address customers write to. An incoming email finds its company by this.
     support_email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    # Only the companies of demo visitors have this. They are deleted at that time.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

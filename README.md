@@ -1,11 +1,17 @@
 # HyperDesk
 
+[![Checks](https://github.com/Raihan-218/Hyper-Desk/actions/workflows/ci.yml/badge.svg)](https://github.com/Raihan-218/Hyper-Desk/actions/workflows/ci.yml)
+
 HyperDesk reads support emails, finds the answer in a company's help docs and drafts a reply with
 sources. A person approves every reply before it is sent.
 
-**Status:** step 6 of 7. An email to a Gmail address becomes a ticket with a drafted reply, or goes to a person
-with the reason. On the review screen, a person approves, edits or rejects each draft. Approved replies are sent
-from the same Gmail account. On 40 test emails that the prompts were not tuned on, 29 are handled right.
+![The review screen: a customer's email, the drafted reply and the help doc it is based on](frontend/src/review-screen.png)
+
+An email to a Gmail address becomes a ticket with a drafted reply, or goes to a person with the reason. On the
+review screen, a person approves, edits or rejects each draft. Approved replies are sent from the same Gmail
+account. On 40 test emails that the prompts were not tuned on, 29 are handled right.
+
+Built with Python, FastAPI, PostgreSQL with pgvector, Celery with Redis, LangGraph, Ollama and React.
 
 ## Run it with Docker
 
@@ -143,6 +149,43 @@ This is handy for a debugger. You need Python 3.13 and Node.js 22.12 or newer. T
 A PostgreSQL that you installed yourself also works, if it has the pgvector extension and the database user is a
 superuser.
 
+All settings are in `backend/app/config.py`. To change one, put it into `backend/.env`. That also works for the
+containers.
+
+## The public demo
+
+With `DEMO=true`, every visitor gets a company of their own with 13 emails, without a password. It is deleted
+after a day. Visitors approve, change and reject drafts in the real app, but the replies go into a mailbox that
+throws them away.
+
+- **The drafts are real,** mistakes included. The model wrote them beforehand, because it doesn't fit on a free
+  server. `python -m evals.record_demo` records them again.
+- **Three decisions are made up:** two replies that are already sent, and one where the connection broke while
+  sending.
+- **The demo only offers what its page needs.** It has no uploads, no search and no incoming emails. At most 60
+  visitors an hour get a company, so a script can't fill the database.
+
+### Put it online
+
+This uses the free plans of [Render](https://render.com/docs/free) for the two services in `render.yaml` and of
+[Neon](https://neon.com/pricing) for the database. Without a payment method, Render stops the services when the
+free amount is used up, so the demo can't cost anything.
+
+1. Create a project at Neon in the region Singapore. Click **Connect**, turn off **Connection pooling** and copy
+   the connection string. It contains a password, so keep it to yourself.
+2. At Render, click **New > Blueprint** and connect this repository. Paste the connection string when Render asks
+   for `DATABASE_URL`. Then click **Deploy Blueprint**.
+3. Open https://hyperdesk-demo.onrender.com. If Render gave your services other addresses, change them in
+   `render.yaml`.
+
+After that, every change of `main` goes online by itself, but only if it passed the checks on GitHub.
+
+The free server sleeps after 15 minutes without visitors and needs about a minute to wake up. So the page itself is a
+static site, which is always there. It explains the project while it wakes the server.
+
+`docker build backend` makes the image for the server. It contains only the app, without tests and tools. When it
+starts, it first updates the database.
+
 ## How a reply is drafted
 
 ```
@@ -176,7 +219,8 @@ These rules are in the code, not only in the prompts:
 - **Emails can't plant links or codes.** Those must come from the help docs, not from the customer.
 - **The AI can't approve or send.** Only a signed-in person can approve a draft, and only approved drafts are sent.
   Docker Compose gives the Gmail password only to the mail process, not to the worker that runs the AI.
-- **Every ticket has limits:** 24,000 tokens, two new searches and 4,000 characters per email.
+- **Every ticket has limits:** 24,000 tokens, two new searches and 4,000 characters per email. Every company has
+  a limit too, see [Costs](#costs).
 
 The model can miss a contradiction, so the reviewer still has to compare the draft with its sources.
 
@@ -259,8 +303,9 @@ The review screen shows the customer's email, the draft and the passages it is b
 - **The login token is in `sessionStorage`,** so closing the tab signs you out. A script injected into the page
   could still read it. A cookie that scripts can't read would be safer, but needs protection against forged
   requests.
-- **The browser only talks to one address.** The Vite server passes `/api` on to FastAPI, so the API needs no CORS
-  rules.
+- **The browser only talks to one address.** The Vite server passes `/api` on to FastAPI, so other pages can't use
+  the API. The public demo is the exception. Its API has its own address and allows exactly one other page
+  (`WEB_ORIGIN`).
 
 ## How emails come in and go out
 
@@ -333,6 +378,33 @@ the docs, so the keyword results were mostly noise.
 
 The test is small, and its questions were written together with the docs. Add real questions when you have them.
 
+## Logs
+
+Every process writes one line per event to its output. With `LOG_JSON=true`, each line is a JSON object, so a log
+tool can filter it.
+
+- **One search shows the whole way of a ticket.** Every line about it has the same `ticket_id`, in the API, the
+  worker and the mail process:
+
+  ```
+  docker compose logs | grep THE_TICKET_ID
+  ```
+
+- **Every request has an ID.** It is in the log and in the header `X-Request-ID` of the answer. Somebody who
+  reports a problem can send it along.
+- **Nothing private is logged:** no emails, no addresses, no search questions.
+
+## Costs
+
+The database keeps the tokens, the time and the price of every run of the AI. The **Usage** page adds them up for
+the last 24 hours, 7 days and 30 days. It also shows how many drafts were approved without changes, changed or
+rejected. That is the best sign of how good the drafts are in daily use.
+
+A local model costs nothing. For a paid one, set `LLM_INPUT_USD_PER_MILLION` and `LLM_OUTPUT_USD_PER_MILLION`.
+
+A company can use 1,000,000 tokens in 24 hours, which is about 750 emails. After that, new emails go to a person
+until the 24 hours are over. Without this limit, a flood of emails could cost any amount. `DAILY_TOKENS` changes it.
+
 ## Tests
 
 The tests create their own database, named `hyperdesk_test`, and never touch your data. They use a fake
@@ -356,6 +428,20 @@ The review screen has its own tests, which use a fake backend:
 docker compose exec web npm test
 ```
 
+### On GitHub
+
+`.github/workflows/ci.yml` checks every pull request and every change of `main`:
+
+- **Tests and code style** of the backend, tests and build of the review screen.
+- **Docker.** It starts everything like this README says, uploads a file, finds it again, sends an email and waits
+  until the worker took it.
+- **Search quality.** It fails if less than 90% of the answers are in the top 5.
+- **The demo on a small server.** It gets a tenth of a processor and 512 MB of memory, like on the free plan. Then
+  the check approves a draft and waits until the reply looks sent.
+
+GitHub has no graphics card, so nobody measures the drafts there. Run `evals.drafts` yourself after changing a
+prompt.
+
 ## Changing the database
 
 Edit `app/models.py`, then create and apply a migration from `backend`:
@@ -376,17 +462,21 @@ backend/
     config.py       settings from environment variables
     create_user.py  command that adds a user
     db.py           database connection
+    demo/           the public demo and its recorded emails and drafts
     drafting/       the steps from an email to a draft, the prompts and the checks
+    logs.py         how a log line looks
     mail/           receives emails and sends approved replies
     models.py       tables
     queue.py        puts tickets into Redis
     retrieval/      reading, splitting, embedding and searching documents
     security.py     passwords and login tokens
+    server.py       starts the API on a server
     worker.py       takes tickets from Redis and drafts the replies
   evals/            the quality checks
     docs/           help docs of an invented shop
     emails/         60 emails for tuning, 40 for the final score, 16 tricks
     results/        every draft of the last run, with the scores
+    record_demo.py  records the drafts for the demo
   migrations/       database changes, in order
   tests/
 frontend/
@@ -396,6 +486,10 @@ frontend/
     TicketView.jsx    one ticket
     DraftReview.jsx   approve, edit and reject
     Delivery.jsx      whether the reply was sent, and what to do if not
+    Usage.jsx         what the AI did and what it cost
+    Demo.jsx          the first page of the public demo
   vite.config.js      the development server and the tests
-docker-compose.yml
+.github/              the checks on GitHub
+docker-compose.yml    everything on your computer
+render.yaml           the public demo on Render
 ```

@@ -78,7 +78,7 @@ def receive(session: Session, gmail: "Gmail", workspaces: list[Workspace]) -> No
         for email in gmail.new_emails(support_email, known):
             try:
                 ticket = save_email(session, workspace_id, email)
-                logger.info("Email saved as ticket %s", ticket.id)
+                logger.info("Email saved", extra={"ticket_id": str(ticket.id)})
             except DataError:  # one odd email must not block the ones after it
                 session.rollback()
                 logger.exception("Email %s can't be saved", email.message_id)

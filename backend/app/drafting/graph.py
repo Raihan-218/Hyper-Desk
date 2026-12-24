@@ -14,7 +14,7 @@ from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.drafting import prompts
 from app.drafting.checks import Quote, find_problem
@@ -49,22 +49,27 @@ class State(TypedDict, total=False):
     handoff: str  # why a person has to answer; empty if there is a draft
 
 
-class Classification(BaseModel):
+class Answer(BaseModel):
+    # An error would otherwise copy the model's answer into the log, and with it the email.
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
+class Classification(Answer):
     category: Category
     priority: Priority
     question: str
     vague: bool
 
 
-class PageTitle(BaseModel):
+class PageTitle(Answer):
     title: str = Field(max_length=80)
 
 
-class ReplyText(BaseModel):
+class ReplyText(Answer):
     reply: str
 
 
-class Comparison(BaseModel):
+class Comparison(Answer):
     comparison: str  # written first, so the model compares before it decides
     contradiction: bool
 

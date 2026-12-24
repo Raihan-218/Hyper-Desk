@@ -1,5 +1,6 @@
 """A person approves or rejects a draft. This is the only code that can approve one."""
 
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -13,6 +14,7 @@ from app.api.tickets import TicketDetail
 from app.models import Draft, DraftStatus, OutboxEmail, Run, Ticket, TicketStatus, User
 
 router = APIRouter(prefix="/drafts", tags=["drafts"])
+logger = logging.getLogger(__name__)
 
 
 class Review(BaseModel):
@@ -47,7 +49,9 @@ def approve(
     ticket.delivery = OutboxEmail(
         workspace_id=user.workspace_id, draft=draft, next_attempt_at=datetime.now(UTC)
     )
+    about = {"ticket_id": str(ticket.id), "user_id": str(user.id)}
     session.commit()
+    logger.info("Draft approved", extra=about)
     return TicketDetail.model_validate(ticket)
 
 
@@ -58,7 +62,9 @@ def reject(
     _, ticket = _decide(session, draft_id, user, DraftStatus.rejected)
     ticket.status = TicketStatus.needs_human
     ticket.handoff_reason = f"The draft was rejected: {rejection.reason}"
+    about = {"ticket_id": str(ticket.id), "user_id": str(user.id)}
     session.commit()
+    logger.info("Draft rejected", extra=about)
     return TicketDetail.model_validate(ticket)
 
 

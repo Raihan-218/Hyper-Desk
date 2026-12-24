@@ -1,0 +1,60 @@
+# The public demo on Render's free plan: the review screen as a static site and the API as a
+# container. The database is at Neon, because Render deletes a free database after 30 days.
+# The README explains the setup.
+services:
+  - type: web
+    name: hyperdesk-demo-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    # Only code that passed the checks on GitHub goes online.
+    autoDeployTrigger: checksPass
+    envVars:
+      # Render asks for this one when you create the services. It is never in the repository.
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: DEMO
+        value: "true"
+      - key: LOG_JSON
+        value: "true"
+      # The address of the static site below. Browsers let only this page use the API.
+      - key: WEB_ORIGIN
+        value: https://hyperdesk-demo.onrender.com
+
+  - type: web
+    name: hyperdesk-demo
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    autoDeployTrigger: checksPass
+    envVars:
+      # The same as in docker-compose.yml and in the checks on GitHub.
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_DEMO
+        value: "true"
+      # The address of the API above.
+      - key: VITE_API_URL
+        value: https://hyperdesk-demo-api.onrender.com
+    headers:
+      # The page runs only its own code and talks only to its own API. Even if somebody managed to
+      # plant a script in an email, the browser would refuse to run it.
+      - path: /*
+        name: Content-Security-Policy
+        value: >-
+          default-src 'self'; img-src 'self' data:;
+          connect-src https://hyperdesk-demo-api.onrender.com;
+          base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer

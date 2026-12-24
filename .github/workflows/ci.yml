@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The checks only read the code. They get no passwords and can't change anything on GitHub.
+permissions:
+  contents: read
+
+# A new push makes the running check of the old one pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: only-for-this-check
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:only-for-this-check@localhost:5432/postgres
+      JWT_SECRET: only-for-this-check-and-used-nowhere-else
+      WEBHOOK_SECRET: only-for-this-check-and-used-nowhere-else
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  # Starts everything the way the README says and uses it once.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make up the values for .env
+        run: |
+          for name in POSTGRES_PASSWORD JWT_SECRET WEBHOOK_SECRET; do
+            echo "$name=$(openssl rand -hex 32)"
+          done > .env
+      - run: docker compose up --build --wait --wait-timeout 300
+      - name: Use it once
+        run: bash .github/smoke_test.sh
+      - name: Search is still good enough
+        run: docker compose exec -T api python -m evals.retrieval
+      - name: The demo runs on a small server
+        run: bash .github/small_server.sh
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs --tail 100

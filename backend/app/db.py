@@ -9,8 +9,13 @@ from app.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    # pool_pre_ping replaces connections that died, for example after a database restart.
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    return create_engine(
+        get_settings().database_url,
+        # Replaces connections that died, for example after a database restart.
+        pool_pre_ping=True,
+        # A database error would otherwise copy the customer's text into the log.
+        hide_parameters=True,
+    )
 
 
 def get_session() -> Iterator[Session]:
