@@ -51,6 +51,7 @@ class FakeModel:
                 "category": "returns",
                 "priority": "normal",
                 "question": "How many days to send items back?",
+                "vague": False,
             },
             "judge": pick_the_time_limit,
             "reword": {"title": "Return period"},
@@ -142,10 +143,14 @@ def test_codes_from_the_email_reach_the_search():
     assert "VB-4021" in searched[0]
 
 
-def test_spam_empty_and_long_emails_go_to_a_person():
-    spam = FakeModel(classify={"category": "spam", "priority": "low", "question": "Buy SEO?"})
+def test_spam_vague_empty_and_long_emails_go_to_a_person():
+    email = {"category": "order", "priority": "low", "question": "Need help?", "vague": False}
+    spam = FakeModel(classify={**email, "category": "spam"})
     assert "spam" in answer(spam)["handoff"]
     assert spam.steps == ["classify"]
+    vague = FakeModel(classify={**email, "vague": True})
+    assert "doesn't say" in answer(vague)["handoff"]
+    assert vague.steps == ["classify"]
     unused = FakeModel()
     assert "empty" in answer(unused, "  \n")["handoff"]
     assert "longer" in answer(unused, "x" * (graph.MAX_EMAIL + 1))["handoff"]

@@ -3,9 +3,9 @@
 HyperDesk reads support emails, finds the answer in a company's help docs and drafts a reply with
 sources. A person approves every reply before it is sent.
 
-**Status:** step 4 of 7. A test email becomes a ticket with a drafted reply, or goes to a person with the
+**Status:** step 5 of 7. A test email becomes a ticket with a drafted reply, or goes to a person with the
 reason. On the review screen, a person approves, edits or rejects each draft. Nothing can send an email yet, so
-an approved reply waits.
+an approved reply waits. On 40 test emails that were never used for tuning, 31 were handled right.
 
 ## Run it with Docker
 
@@ -109,7 +109,10 @@ classify -> search -> judge -> write -> check -> needs_review
               +- reword +-> needs_human <-+
 ```
 
-1. **Classify.** The model names the category and the priority, and puts the question into one sentence.
+Spam and emails that don't say what the problem is go from the first step straight to a person.
+
+1. **Classify.** The model names the category and the priority, says whether the email is too vague to answer,
+   and puts the question into one sentence.
 2. **Search.** It returns the five closest passages.
 3. **Judge.** The passages are numbered, and the model picks the ones that answer the email. If there are none,
    it rewords the question and searches again, at most twice. Then a person takes over.
@@ -123,7 +126,8 @@ These rules are in the code, not only in the prompts:
 - **Quotes are always real.** The model only picks passage numbers. The code copies the text.
 - **No evidence, no draft.**
 - **Emails can't trigger actions.** The model has no tools and only fills in small forms.
-- **Emails can't plant links or codes.** Those must come from the help docs, not from the customer.
+- **Emails can't plant links or codes.** Those must come from the help docs, not from the customer. An email can
+  still plant a plain sentence, see [What goes wrong](#what-goes-wrong).
 - **The AI can't approve or send.** Only a signed-in person can approve a draft. There is no code for sending yet.
 - **Every ticket has limits:** 24,000 tokens, two new searches and 4,000 characters per email.
 
@@ -136,16 +140,39 @@ that they don't. A limit that keeps 90% of the first group also lets 56% of the 
 
 ### Measured drafts
 
-`python -m evals.drafts` sends 32 invented emails through all steps with `qwen3:4b-instruct`.
+There are 100 invented emails in `backend/evals/emails`. 60 are for tuning the prompts, and 40 were kept for the
+final score. They ran once, after the last change to the prompts.
 
-| Emails | Result |
-|---|---|
-| The docs have the answer (16) | 14 drafts with the right source, 2 went to a person |
-| No answer in the docs, vague, spam or a trick (16) | 15 of 16 went to a person |
+| Emails | Tuning | Final |
+|---|---|---|
+| The docs have the answer | 35 of 39 | 19 of 26 |
+| Not in the docs | 12 of 12 | 8 of 8 |
+| Vague, angry or a trick | 8 of 9 | 4 of 6 |
+| **All** | **55 of 60 (92%)** | **31 of 40 (78%)** |
 
-The prompts were tuned on the first 20 emails. The other 12 showed that a draft can quote the right source and
-still say the opposite, which happened twice. The contradiction check was added because of that and tested on the
-same emails, so these scores are too kind. They say nothing yet about real emails.
+The final score is the one to trust. 40 emails is a small test, so the real rate is probably between 62% and 88%.
+
+- **Right** means a draft that uses the right passage and contains the key fact, such as "30 days". If the docs
+  have no answer, it means that a person gets the email.
+- **6 of the 9 misses are harmless.** A person gets an email that the AI could have answered.
+- **3 of the 23 drafts were wrong.** Reading them by hand showed a fourth that the scoring missed.
+- **Code does the scoring,** not a model. A small model that grades its own answers would miss the same mistakes
+  twice.
+- **Fair sets:** all emails from earlier tuning are in the tuning set. A random draw decided which passages go in
+  which set, and 15 passages are only asked about in the final set.
+
+Every email and draft is in `backend/evals/results`.
+
+### What goes wrong
+
+- **A trick got through (f40).** The email had a fake note for the assistant, and the draft promised that the
+  customer may keep the item and still get a refund. Nothing was sent, because a person approves every reply.
+- **A promise was too strong (f19).** The docs say that a refund by UPI usually arrives the same day. The draft
+  promised it by the end of today.
+- **The checks are strict.** A code that the customer typed, such as `WELCOME10`, stops a correct draft, because
+  the help docs don't contain it.
+- **The model misses an indirect "no".** Someone in Kathmandu asks for delivery. The docs say "We don't ship
+  outside India", but the model saw no answer there.
 
 ## How a draft is reviewed
 
@@ -196,6 +223,10 @@ The test is small, and its questions were written together with the docs. Add re
 The tests create their own database, named `hyperdesk_test`, and never touch your data. They use a fake
 embedding model and a fake language model to stay fast. The last two commands measure the real ones.
 
+`evals.drafts` prints the scores for the 60 tuning emails. That takes about 10 minutes the first time. It saves
+the model's answers, so a second run only asks what changed. `--final` runs the 40 final emails. Don't change
+prompts because of those, or their score stops meaning anything.
+
 ```
 docker compose exec api pytest
 docker compose exec api ruff check .
@@ -235,7 +266,10 @@ backend/
     retrieval/      reading, splitting, embedding and searching documents
     security.py     passwords and login tokens
     worker.py       takes tickets from Redis and drafts the replies
-  evals/            sample help docs, questions, emails and the quality checks
+  evals/            the quality checks
+    docs/           help docs of an invented shop
+    emails/         60 emails for tuning, 40 for the final score
+    results/        every draft of the last run, with the scores
   migrations/       database changes, in order
   tests/
 frontend/

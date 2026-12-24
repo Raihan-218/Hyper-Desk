@@ -53,6 +53,7 @@ class Classification(BaseModel):
     category: Category
     priority: Priority
     question: str
+    vague: bool
 
 
 class PageTitle(BaseModel):
@@ -86,6 +87,8 @@ def classify(state: State, runtime: Runtime[Tools]) -> State:
     )
     if answer.category == Category.spam:
         result["handoff"] = "This looks like spam."
+    elif answer.vague:
+        result["handoff"] = "The email doesn't say what the customer needs."
     return result
 
 

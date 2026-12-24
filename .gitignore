@@ -1,6 +1,7 @@
 .env
 .venv/
 .models/
+backend/evals/.cache/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
