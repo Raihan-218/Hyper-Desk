@@ -3,8 +3,9 @@
 HyperDesk reads support emails, finds the answer in a company's help docs and drafts a reply with
 sources. A person approves every reply before it is sent.
 
-**Status:** step 3 of 7. A test email becomes a ticket with a drafted reply, or goes to a person with the
-reason. The review screen comes next. Nothing can send an email yet.
+**Status:** step 4 of 7. A test email becomes a ticket with a drafted reply, or goes to a person with the
+reason. On the review screen, a person approves, edits or rejects each draft. Nothing can send an email yet, so
+an approved reply waits.
 
 ## Run it with Docker
 
@@ -29,7 +30,8 @@ reason. The review screen comes next. Nothing can send an email yet.
    docker compose exec api python -m app.create_user --workspace "Acme" --email you@example.com --role admin --support-email help@acme.example.com
    ```
 
-5. Open http://localhost:8000/docs and call `POST /auth/login`. Paste the token into **Authorize**.
+5. Open http://localhost:8000/docs and call `POST /auth/login`. Paste the token into **Authorize**. The
+   review screen can't upload files or send test emails, so the next two steps happen here.
 6. Upload a few files from `backend/evals/docs` with `POST /documents`.
 7. Send a test email with `POST /webhooks/email`. The header `X-Webhook-Secret` is `WEBHOOK_SECRET` from
    `.env`.
@@ -44,15 +46,18 @@ reason. The review screen comes next. Nothing can send an email yet.
    }
    ```
 
-8. After a few seconds, `GET /tickets/{ticket_id}` shows the draft and its sources. Use a new `message_id`
-   for every email. The same one again returns the same ticket.
+8. Open http://localhost:5173 and sign in. The draft appears under **To review** when it is ready. If the AI
+   found no answer, the ticket is under **Needs a person**.
 
-The first build takes a while, because it also downloads the embedding model (about 65 MB). The API restarts
-by itself when you edit the code. `docker compose down` stops it and keeps the data.
+Use a new `message_id` for every email. The same one again returns the same ticket.
+
+The first build takes a while, because it also downloads the embedding model (about 65 MB). The API and the
+review screen update by themselves when you edit the code. `docker compose down` stops everything and keeps the
+data.
 
 ## Run only PostgreSQL and Redis in Docker
 
-This is handy for a debugger. You need Python 3.13. These commands are for PowerShell.
+This is handy for a debugger. You need Python 3.13 and Node.js 22.12 or newer. These commands are for PowerShell.
 
 1. Start them with `docker compose up -d db redis`.
 2. Create `backend/.env`, with the password from the main `.env` file:
@@ -83,6 +88,14 @@ This is handy for a debugger. You need Python 3.13. These commands are for Power
    celery -A app.worker worker --pool solo --loglevel info
    ```
 
+5. Start the review screen in a third terminal, then open http://localhost:5173.
+
+   ```
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
 A PostgreSQL that you installed yourself also works, if it has the pgvector extension and the database user is a
 superuser.
 
@@ -111,7 +124,7 @@ These rules are in the code, not only in the prompts:
 - **No evidence, no draft.**
 - **Emails can't trigger actions.** The model has no tools and only fills in small forms.
 - **Emails can't plant links or codes.** Those must come from the help docs, not from the customer.
-- **Nothing is sent by the AI.** There is no code for sending yet, and step 4 adds the approval.
+- **The AI can't approve or send.** Only a signed-in person can approve a draft. There is no code for sending yet.
 - **Every ticket has limits:** 24,000 tokens, two new searches and 4,000 characters per email.
 
 The model can miss a contradiction, so the reviewer still has to compare the draft with its sources.
@@ -133,6 +146,26 @@ that they don't. A limit that keeps 90% of the first group also lets 56% of the 
 The prompts were tuned on the first 20 emails. The other 12 showed that a draft can quote the right source and
 still say the opposite, which happened twice. The contradiction check was added because of that and tested on the
 same emails, so these scores are too kind. They say nothing yet about real emails.
+
+## How a draft is reviewed
+
+The review screen shows the customer's email, the draft and the passages it is based on.
+
+| Decision | Draft | Ticket |
+|---|---|---|
+| Approve | `approved` | `approved`, which means it waits to be sent |
+| Approve with changes | `approved`, and the AI's version is kept next to the new text | `approved` |
+| Reject with a reason | `rejected` | `needs_human`, with the reason |
+
+- **One decision per draft.** If two people decide at the same moment, the second one gets an error and changes
+  nothing. One `UPDATE ... WHERE status = 'pending'` does both the check and the change.
+- **What you see is what you approve.** The screen sends the text you were looking at along with the approval.
+- **Emails and documents are shown as plain text,** never as HTML, so an email can't run code in the browser.
+- **The login token is in `sessionStorage`,** so closing the tab signs you out. A script injected into the page
+  could still read it. A cookie that scripts can't read would be safer, but needs protection against forged
+  requests.
+- **The browser only talks to one address.** The Vite server passes `/api` on to FastAPI, so the API needs no CORS
+  rules.
 
 ## How search works
 
@@ -170,6 +203,12 @@ docker compose exec api python -m evals.retrieval
 docker compose exec api python -m evals.drafts
 ```
 
+The review screen has its own tests, which use a fake backend:
+
+```
+docker compose exec web npm test
+```
+
 ## Changing the database
 
 Edit `app/models.py`, then create and apply a migration from `backend`:
@@ -199,5 +238,12 @@ backend/
   evals/            sample help docs, questions, emails and the quality checks
   migrations/       database changes, in order
   tests/
+frontend/
+  src/
+    api.js            the only file that talks to the backend
+    Inbox.jsx         the ticket list
+    TicketView.jsx    one ticket
+    DraftReview.jsx   approve, edit and reject
+  vite.config.js      the development server and the tests
 docker-compose.yml
 ```

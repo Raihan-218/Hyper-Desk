@@ -44,6 +44,7 @@ class DraftResponse(FromRow):
     body: str
     edited_body: str | None
     status: DraftStatus
+    reviewer_email: str | None
     citations: list[CitationResponse]
 
 

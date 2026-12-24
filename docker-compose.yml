@@ -68,6 +68,24 @@ services:
     # It doesn't reload by itself: run "docker compose restart worker" after editing the code.
     command: celery -A app.worker worker --pool solo --loglevel info
 
+  web:
+    image: node:22-slim
+    working_dir: /code
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      API_URL: http://api:8000
+      # Without polling, Vite misses edits made on Windows.
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./frontend:/code
+      # Linux packages stay in here, apart from the Windows ones in frontend/node_modules.
+      - web-packages:/code/node_modules
+    depends_on:
+      - api
+
 volumes:
   db-data:
   redis-data:
+  web-packages:
