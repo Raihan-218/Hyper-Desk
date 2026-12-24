@@ -1,3 +1,23 @@
+# What the API and the worker have in common. They run the same code with a different command.
+x-backend: &backend
+  build: ./backend
+  environment: &backend-environment
+    DATABASE_URL: postgresql+psycopg://hyperdesk:${POSTGRES_PASSWORD}@db:5432/hyperdesk
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    WEBHOOK_SECRET: ${WEBHOOK_SECRET:?Set WEBHOOK_SECRET in .env}
+    # Ollama runs on your computer, not in Docker, so it can use the graphics card.
+    OLLAMA_URL: http://host.docker.internal:11434
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - ./backend:/code
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   db:
     # PostgreSQL with the pgvector extension, which search needs.
@@ -17,21 +37,37 @@ services:
       timeout: 3s
       retries: 20
 
+  redis:
+    image: redis:8-alpine
+    # Writes the queue to disk, so waiting tickets survive a restart.
+    command: redis-server --appendonly yes
+    ports:
+      # 6380 on your computer, so it doesn't clash with a Redis already on 6379.
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   api:
-    build: ./backend
+    <<: *backend
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     environment:
-      DATABASE_URL: postgresql+psycopg://hyperdesk:${POSTGRES_PASSWORD}@db:5432/hyperdesk
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      <<: *backend-environment
       # Without polling, --reload misses edits made on Windows.
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:8000:8000"
-    volumes:
-      - ./backend:/code
-    depends_on:
-      db:
-        condition: service_healthy
+
+  worker:
+    <<: *backend
+    # Handles one ticket at a time, because a local model can only write one answer at a time.
+    # It doesn't reload by itself: run "docker compose restart worker" after editing the code.
+    command: celery -A app.worker worker --pool solo --loglevel info
 
 volumes:
   db-data:
+  redis-data:

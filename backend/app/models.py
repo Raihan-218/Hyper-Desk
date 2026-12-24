@@ -1,6 +1,7 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
@@ -9,6 +10,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     MetaData,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -34,9 +36,58 @@ class Base(DeclarativeBase):
     )
 
 
+def one_of(values: type[enum.StrEnum], name: str) -> Enum:
+    """A text column that only accepts these values."""
+    return Enum(values, native_enum=False, create_constraint=True, length=20, name=name)
+
+
 class Role(enum.StrEnum):
     agent = "agent"
     admin = "admin"
+
+
+class Category(enum.StrEnum):
+    order = "order"
+    delivery = "delivery"
+    returns = "returns"
+    payment = "payment"
+    product = "product"
+    account = "account"
+    complaint = "complaint"
+    spam = "spam"
+    other = "other"
+
+
+class Priority(enum.StrEnum):
+    low = "low"
+    normal = "normal"
+    high = "high"
+
+
+class TicketStatus(enum.StrEnum):
+    new = "new"
+    processing = "processing"
+    needs_review = "needs_review"  # a draft is waiting for a person
+    needs_human = "needs_human"  # there is no draft, and handoff_reason says why
+    sent = "sent"
+    failed = "failed"  # something broke, and the run has the error
+
+
+class Direction(enum.StrEnum):
+    inbound = "inbound"
+    outbound = "outbound"
+
+
+class RunStatus(enum.StrEnum):
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+class DraftStatus(enum.StrEnum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
 
 
 class Workspace(Base):
@@ -46,6 +97,8 @@ class Workspace(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(120), unique=True)
+    # The address customers write to. An incoming email finds its company by this.
+    support_email: Mapped[str | None] = mapped_column(String(254), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -59,9 +112,7 @@ class User(Base):
     # Always stored in lower case. See normalize_email in security.py.
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[Role] = mapped_column(
-        Enum(Role, native_enum=False, create_constraint=True, length=20, name="role")
-    )
+    role: Mapped[Role] = mapped_column(one_of(Role, "role"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     workspace: Mapped[Workspace] = relationship()
@@ -107,3 +158,119 @@ class Chunk(Base):
         Computed("to_tsvector('english', heading || ' ' || text)", persisted=True),
         deferred=True,
     )
+
+
+class Ticket(Base):
+    """One customer problem, from the first email to the answer."""
+
+    __tablename__ = "tickets"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    customer_email: Mapped[str] = mapped_column(String(254))
+    subject: Mapped[str] = mapped_column(Text)
+    # Both are empty until the worker has read the email.
+    category: Mapped[Category | None] = mapped_column(one_of(Category, "category"))
+    priority: Mapped[Priority | None] = mapped_column(one_of(Priority, "priority"))
+    status: Mapped[TicketStatus] = mapped_column(
+        one_of(TicketStatus, "status"), default=TicketStatus.new
+    )
+    handoff_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    messages: Mapped[list["Message"]] = relationship(
+        order_by="Message.created_at", cascade="all, delete-orphan", passive_deletes=True
+    )
+    runs: Mapped[list["Run"]] = relationship(
+        order_by="Run.created_at", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    # Email providers send the same webhook again when they are unsure that it arrived.
+    __table_args__ = (UniqueConstraint("workspace_id", "provider_message_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), index=True
+    )
+    direction: Mapped[Direction] = mapped_column(one_of(Direction, "direction"))
+    body: Mapped[str] = mapped_column(Text)
+    provider_message_id: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Run(Base):
+    """One attempt by the worker to answer a ticket, and what it used."""
+
+    __tablename__ = "runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[RunStatus] = mapped_column(one_of(RunStatus, "status"))
+    model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[str] = mapped_column(String(20))
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 6), default=0)
+    duration_ms: Mapped[int | None]
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    draft: Mapped["Draft | None"] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+
+
+class Draft(Base):
+    __tablename__ = "drafts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), unique=True
+    )
+    body: Mapped[str] = mapped_column(Text)
+    # What the reviewer changed it to. The original stays, to see how good the drafts are.
+    edited_body: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[DraftStatus] = mapped_column(
+        one_of(DraftStatus, "status"), default=DraftStatus.pending
+    )
+    reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    citations: Mapped[list["Citation"]] = relationship(
+        order_by="Citation.position", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class Citation(Base):
+    """A sentence from the help docs that backs up a draft."""
+
+    __tablename__ = "citations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    draft_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("drafts.id", ondelete="CASCADE"), index=True
+    )
+    # Deleting a document empties this, but the quote and its heading stay readable.
+    chunk_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chunks.id", ondelete="SET NULL"), index=True
+    )
+    position: Mapped[int]
+    heading: Mapped[str] = mapped_column(Text)
+    quote: Mapped[str] = mapped_column(Text)
