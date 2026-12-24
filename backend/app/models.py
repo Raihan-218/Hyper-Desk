@@ -69,6 +69,7 @@ class TicketStatus(enum.StrEnum):
     processing = "processing"
     needs_review = "needs_review"  # a draft is waiting for a person
     needs_human = "needs_human"  # there is no draft, and handoff_reason says why
+    approved = "approved"  # a person approved the reply, and it waits to be sent
     sent = "sent"
     failed = "failed"  # something broke, and the run has the error
 
@@ -250,9 +251,14 @@ class Draft(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+    reviewer: Mapped[User | None] = relationship()
     citations: Mapped[list["Citation"]] = relationship(
         order_by="Citation.position", cascade="all, delete-orphan", passive_deletes=True
     )
+
+    @property
+    def reviewer_email(self) -> str | None:
+        return self.reviewer.email if self.reviewer else None
 
 
 class Citation(Base):
