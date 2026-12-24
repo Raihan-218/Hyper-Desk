@@ -91,6 +91,14 @@ class DraftStatus(enum.StrEnum):
     rejected = "rejected"
 
 
+class OutboxStatus(enum.StrEnum):
+    pending = "pending"  # goes out at next_attempt_at
+    sending = "sending"
+    sent = "sent"
+    failed = "failed"  # surely not sent
+    unsure = "unsure"  # may have been sent, so it is never tried again without a person
+
+
 class Workspace(Base):
     """One company. Everything a company owns points back to its workspace."""
 
@@ -179,6 +187,8 @@ class Ticket(Base):
         one_of(TicketStatus, "status"), default=TicketStatus.new
     )
     handoff_reason: Mapped[str | None] = mapped_column(Text)
+    # When the worker was last told about this ticket. Empty means that it still has to be.
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     messages: Mapped[list["Message"]] = relationship(
@@ -186,6 +196,9 @@ class Ticket(Base):
     )
     runs: Mapped[list["Run"]] = relationship(
         order_by="Run.created_at", cascade="all, delete-orphan", passive_deletes=True
+    )
+    delivery: Mapped["OutboxEmail | None"] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -257,6 +270,10 @@ class Draft(Base):
     )
 
     @property
+    def final_body(self) -> str:
+        return self.body if self.edited_body is None else self.edited_body
+
+    @property
     def reviewer_email(self) -> str | None:
         return self.reviewer.email if self.reviewer else None
 
@@ -280,3 +297,35 @@ class Citation(Base):
     position: Mapped[int]
     heading: Mapped[str] = mapped_column(Text)
     quote: Mapped[str] = mapped_column(Text)
+
+
+class OutboxEmail(Base):
+    """An approved reply on its way to the customer. See mail/outbox.py."""
+
+    __tablename__ = "outbox"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    # Both are unique, so the database itself refuses a second email for the same ticket or draft.
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), unique=True
+    )
+    draft_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("drafts.id", ondelete="CASCADE"), unique=True
+    )
+    status: Mapped[OutboxStatus] = mapped_column(
+        one_of(OutboxStatus, "status"), default=OutboxStatus.pending
+    )
+    attempts: Mapped[int] = mapped_column(default=0)
+    # While the status is "sending", this is when to stop believing that it still is.
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    ticket: Mapped[Ticket] = relationship(back_populates="delivery")
+    draft: Mapped[Draft] = relationship()

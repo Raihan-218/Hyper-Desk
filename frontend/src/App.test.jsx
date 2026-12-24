@@ -28,10 +28,19 @@ const draft = {
 let server; // the answer for each "METHOD path"
 let calls;
 
+const delivery = {
+  status: "sent",
+  attempts: 1,
+  next_attempt_at: "2026-12-24T10:05:00Z",
+  error: null,
+  sent_at: "2026-12-24T10:05:00Z",
+};
+
 const ticket = (changes = {}, draftChanges = {}) => ({
   ...summary,
   messages: [{ direction: "inbound", body: "How long do I have?", created_at: summary.created_at }],
   runs: [{ error: null, draft: { ...draft, ...draftChanges } }],
+  delivery: null,
   ...changes,
 });
 
@@ -48,6 +57,8 @@ beforeEach(() => {
     const key = `${method} ${url.split("?")[0]}`;
     calls.push({ key, url, headers, body: body && JSON.parse(body) });
     const [status, data] = server[key] ?? [404, { detail: `No answer for ${key}` }];
+    // Like the real server, it remembers a changed ticket.
+    if (method === "POST" && data.messages) server["GET /api/tickets/t1"] = [200, data];
     return { ok: status < 400, status, json: async () => data };
   });
 });
@@ -179,4 +190,56 @@ test("an email with HTML is shown as plain text", async () => {
   await openTicket();
   expect(screen.getByLabelText("Customer's email").textContent).toBe(body);
   expect(document.querySelector("img")).toBeNull();
+});
+
+test("a sent reply shows when it was sent, and only once", async () => {
+  server["GET /api/tickets/t1"] = [
+    200,
+    ticket(
+      {
+        status: "sent",
+        delivery,
+        messages: [...ticket().messages, { direction: "outbound", body: BODY, created_at: "x" }],
+      },
+      { status: "approved" },
+    ),
+  ];
+  await openTicket();
+  expect(screen.getByText(/^Sent .*2026/)).toBeTruthy();
+  expect(screen.getAllByText(BODY)).toHaveLength(1);
+});
+
+test("a failed email can be tried again", async () => {
+  const failed = { ...delivery, status: "failed", error: "No such user" };
+  server["GET /api/tickets/t1"] = [
+    200,
+    ticket({ status: "failed", delivery: failed }, { status: "approved" }),
+  ];
+  server["POST /api/tickets/t1/retry"] = [
+    200,
+    ticket({ status: "approved", delivery: { ...delivery, status: "pending" } }, { status: "approved" }),
+  ];
+  await openTicket();
+  expect(screen.getByText("No such user")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "It was sent" })).toBeNull();
+  await click("Try again");
+  await screen.findByText("Approved, waiting to be sent");
+  expect(sent("POST /api/tickets/t1/retry")).toHaveLength(1);
+});
+
+test("a doubtful email asks a person before anything is sent again", async () => {
+  const unsure = { ...delivery, status: "unsure", error: "The connection broke while sending." };
+  server["GET /api/tickets/t1"] = [
+    200,
+    ticket({ status: "failed", delivery: unsure }, { status: "approved" }),
+  ];
+  server["POST /api/tickets/t1/mark-sent"] = [
+    200,
+    ticket({ status: "sent", delivery }, { status: "approved" }),
+  ];
+  await openTicket();
+  expect(screen.getByRole("heading", { name: "Was this email sent?" })).toBeTruthy();
+  await click("It was sent");
+  await screen.findByText(/^Sent .*2026/);
+  expect(sent("POST /api/tickets/t1/retry")).toHaveLength(0);
 });

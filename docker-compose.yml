@@ -1,4 +1,5 @@
-# What the API and the worker have in common. They run the same code with a different command.
+# What the API, the worker and the mail process have in common. They run the same code with a
+# different command.
 x-backend: &backend
   build: ./backend
   environment: &backend-environment
@@ -67,6 +68,18 @@ services:
     # Handles one ticket at a time, because a local model can only write one answer at a time.
     # It doesn't reload by itself: run "docker compose restart worker" after editing the code.
     command: celery -A app.worker worker --pool solo --loglevel info
+
+  mail:
+    <<: *backend
+    # Fetches new emails, sends approved replies and retries what got stuck. Like the worker, it
+    # doesn't reload by itself.
+    command: python -m app.mail
+    environment:
+      <<: *backend-environment
+      # Only this service gets the Gmail password. The worker, which runs the AI, can't send.
+      GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      GMAIL_ONLY_FOR_SUPPORT: ${GMAIL_ONLY_FOR_SUPPORT:-false}
 
   web:
     image: node:22-slim

@@ -2,8 +2,8 @@ import pytest
 from kombu.exceptions import OperationalError
 from sqlalchemy import func, select
 
-from app.api import webhooks
 from app.config import get_settings
+from app.drafting import recover
 from app.models import Message, Ticket, TicketStatus
 from app.security import create_access_token
 
@@ -20,7 +20,7 @@ EMAIL = {
 def queue(monkeypatch):
     """The ticket IDs that would have gone to Redis."""
     queued = []
-    monkeypatch.setattr(webhooks, "enqueue_ticket", queued.append)
+    monkeypatch.setattr(recover, "enqueue_ticket", queued.append)
     return queued
 
 
@@ -77,7 +77,7 @@ def test_an_email_survives_a_broken_queue(client, session, queue, monkeypatch):
         raise OperationalError("Redis is down")
 
     with monkeypatch.context() as patch:
-        patch.setattr(webhooks, "enqueue_ticket", broken)
+        patch.setattr(recover, "enqueue_ticket", broken)
         assert send(client).status_code == 503
     # The provider sends it again when it gets a 503.
     assert send(client).status_code == 202
