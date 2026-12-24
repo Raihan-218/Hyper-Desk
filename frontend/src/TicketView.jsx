@@ -17,7 +17,8 @@ export default function TicketView({ id, onBack, onDecided }) {
   useEffect(() => {
     if (!waiting) return;
     let current = true;
-    const update = () =>
+    const update = () => {
+      if (document.hidden) return;
       loadTicket(id).then(
         (loaded) => {
           if (!current) return;
@@ -26,6 +27,7 @@ export default function TicketView({ id, onBack, onDecided }) {
         },
         (problem) => current && setError(problem.message),
       );
+    };
     update();
     const timer = setInterval(update, REFRESH_MS);
     return () => {

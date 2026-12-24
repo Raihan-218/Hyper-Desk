@@ -12,11 +12,12 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
+from typing import Protocol
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.mail.gmail import Gmail, MaybeSent, NotSent
+from app.mail.gmail import MaybeSent, NotSent
 from app.models import (
     Direction,
     Draft,
@@ -38,11 +39,19 @@ MAX_SENDING = timedelta(minutes=10)
 UNSURE = "The connection broke while sending. The customer may already have this email."
 
 
-def send_due(session: Session, gmail: Gmail, workspaces: list[Workspace]) -> None:
+class Mailbox(Protocol):
+    """What sending needs: Gmail, or the one in demo/mailbox.py that throws emails away."""
+
+    address: str
+
+    def send(self, email: EmailMessage) -> None: ...
+
+
+def send_due(session: Session, mailbox: Mailbox, workspaces: list[Workspace]) -> None:
     _give_up_on_interrupted(session)
     workspace_ids = [workspace.id for workspace in workspaces]
     while (row := _claim(session, workspace_ids)) is not None:
-        _send(session, gmail, row)
+        _send(session, mailbox, row)
 
 
 def _claim(session: Session, workspace_ids: list[uuid.UUID]) -> OutboxEmail | None:
@@ -73,13 +82,15 @@ def _claim(session: Session, workspace_ids: list[uuid.UUID]) -> OutboxEmail | No
     return row
 
 
-def _send(session: Session, gmail: Gmail, row: OutboxEmail) -> None:
+def _send(session: Session, mailbox: Mailbox, row: OutboxEmail) -> None:
+    about = {"ticket_id": str(row.ticket_id), "attempt": row.attempts}
     try:
-        email = _write(session, gmail, row)
+        email = _write(session, mailbox, row)
         session.commit()  # don't keep a transaction open while Gmail answers
-        gmail.send(email)
+        mailbox.send(email)
     except (NotSent, ValueError) as problem:  # ValueError: a header that no email may have
-        logger.warning("Outbox %s was not sent: %s", row.id, problem)
+        # Without the reason, because it can contain the customer's address. The ticket shows it.
+        logger.warning("The reply was not sent", extra=about)
         row.error = str(problem)
         if getattr(problem, "can_retry", False) and row.attempts <= len(WAITS):
             row.status = OutboxStatus.pending
@@ -89,12 +100,14 @@ def _send(session: Session, gmail: Gmail, row: OutboxEmail) -> None:
             row.ticket.status = TicketStatus.failed
     except Exception as problem:  # MaybeSent, or a surprise after which nobody can be sure
         if not isinstance(problem, MaybeSent):
-            logger.exception("Outbox %s failed in an unexpected way", row.id)
+            logger.exception("Sending failed in an unexpected way", extra=about)
+        logger.warning("The reply may have been sent, a person has to check", extra=about)
         row.error = UNSURE
         row.status = OutboxStatus.unsure
         row.ticket.status = TicketStatus.failed
     else:
         mark_sent(session, row)
+        logger.info("The reply was sent", extra=about)
     session.commit()
 
 
@@ -120,7 +133,7 @@ def message_id_of(row: OutboxEmail, workspace: Workspace) -> str:
     return f"<{row.id}@{workspace.support_email.partition('@')[2]}>"
 
 
-def _write(session: Session, gmail: Gmail, row: OutboxEmail) -> EmailMessage:
+def _write(session: Session, mailbox: Mailbox, row: OutboxEmail) -> EmailMessage:
     ticket = row.ticket
     workspace = session.get_one(Workspace, row.workspace_id)
     question = session.scalar(
@@ -134,7 +147,7 @@ def _write(session: Session, gmail: Gmail, row: OutboxEmail) -> EmailMessage:
         subject = f"Re: {subject}".strip()
 
     email = EmailMessage()
-    email["From"] = _named(workspace.name, gmail.address)
+    email["From"] = _named(workspace.name, mailbox.address)
     # Gmail replaces a From address that it doesn't know. This brings answers to the right place.
     email["Reply-To"] = workspace.support_email
     email["To"] = ticket.customer_email

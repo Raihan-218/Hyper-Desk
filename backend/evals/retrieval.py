@@ -2,7 +2,8 @@
 
     python -m evals.retrieval
 
-It needs the database, but everything it adds is rolled back at the end.
+It needs the database, but everything it adds is rolled back at the end. It fails if search got
+much worse, so the checks on GitHub notice it.
 The help docs and questions belong to Voltbay, an invented shop.
 """
 
@@ -20,6 +21,7 @@ from app.retrieval.search import Mode, search
 
 HERE = Path(__file__).parent
 TOP = 5
+NEEDED = 0.9  # of the answers in the top 5
 
 
 def main() -> None:
@@ -44,6 +46,7 @@ def main() -> None:
             print(f"{len(cases)} questions, {len(headings)} passages\n")
             print(f"{'mode':<10}{'first':>8}{'top ' + str(TOP):>8}")
             missed: dict[str, list[str]] = {}
+            share: dict[str, float] = {}
             for mode in get_args(Mode):
                 first = found = 0
                 missed[mode] = []
@@ -55,13 +58,17 @@ def main() -> None:
                         found += 1
                     else:
                         missed[mode].append(case["question"])
-                print(f"{mode:<10}{first / len(cases):>8.0%}{found / len(cases):>8.0%}")
+                share[mode] = found / len(cases)
+                print(f"{mode:<10}{first / len(cases):>8.0%}{share[mode]:>8.0%}")
         transaction.rollback()
 
     for mode, questions in missed.items():
         print(f"\nNot in the top {TOP} with {mode}:")
         for question in questions:
             print(f"  {question}")
+    # The app uses hybrid. The other one is only for comparison.
+    if share["hybrid"] < NEEDED:
+        raise SystemExit(f"\nSearch got worse. It needs {NEEDED:.0%} in the top {TOP}.")
 
 
 if __name__ == "__main__":

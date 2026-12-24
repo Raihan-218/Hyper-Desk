@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_engine
 from app.drafting.recover import requeue_tickets
+from app.logs import set_up_logs
 from app.mail.gmail import DAYS, Gmail
 from app.mail.inbox import receive
 from app.mail.outbox import send_due
@@ -81,7 +82,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Receive and send emails.")
     parser.add_argument("--check", action="store_true", help="only test the connection")
     options = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    set_up_logs()
     gmail = Gmail.from_settings()
     if options.check:
         with Session(get_engine()) as session:

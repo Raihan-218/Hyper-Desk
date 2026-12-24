@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from threading import BoundedSemaphore
 
 import jwt
 from argon2 import PasswordHasher
@@ -13,6 +14,9 @@ _hasher = PasswordHasher()
 # Checked when the email is unknown, so that a login takes as long either way
 # and the response time doesn't reveal which emails have an account.
 _DUMMY_HASH = _hasher.hash("no account has this password")
+# Each check needs 64 MB of memory on purpose, which makes guessing expensive. Many at once would
+# crash a small server, so the others wait.
+_checks = BoundedSemaphore(2)
 
 
 def normalize_email(email: str) -> str:
@@ -25,7 +29,8 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, password_hash: str | None) -> bool:
     try:
-        matches = _hasher.verify(password_hash or _DUMMY_HASH, password)
+        with _checks:
+            matches = _hasher.verify(password_hash or _DUMMY_HASH, password)
     except (VerificationError, InvalidHashError):
         return False
     return matches and password_hash is not None

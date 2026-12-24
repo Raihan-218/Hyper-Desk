@@ -14,6 +14,8 @@ from app.retrieval.search import Mode, search
 router = APIRouter(tags=["documents"])
 
 MAX_BYTES = 5 * 1024 * 1024
+# The request is a bit larger than the file in it.
+MAX_REQUEST = MAX_BYTES + 100_000
 
 
 class DocumentResponse(BaseModel):
@@ -32,7 +34,7 @@ class SearchHit(BaseModel):
     text: str
 
 
-@router.post("/documents", status_code=status.HTTP_201_CREATED)
+@router.post("/documents", status_code=status.HTTP_201_CREATED, max_body_size=MAX_REQUEST)
 def upload_document(
     user: AdminUser, session: SessionDep, file: Annotated[UploadFile, File()]
 ) -> DocumentResponse:

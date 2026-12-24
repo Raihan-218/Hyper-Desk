@@ -301,12 +301,17 @@ def test_attempts_are_limited(session, client, user, gmail, approved, monkeypatc
     assert len(FakeSmtp.sent) == 1
 
 
-def test_an_address_that_does_not_exist_is_not_tried_again(session, gmail, approved, monkeypatch):
-    refused = smtplib.SMTPRecipientsRefused({"priya@example.com": (550, b"No such user")})
+def test_an_address_that_does_not_exist_is_not_tried_again(
+    session, gmail, approved, monkeypatch, caplog
+):
+    answer = b"No such user: priya@example.com"
+    refused = smtplib.SMTPRecipientsRefused({"priya@example.com": (550, answer)})
     monkeypatch.setattr(FakeSmtp, "problem", refused)
     run_once(session, gmail)
     assert (approved.status, approved.attempts) == (OutboxStatus.failed, 1)
     assert "No such user" in approved.error
+    assert "not sent" in caplog.text
+    assert "priya" not in caplog.text
 
 
 @pytest.mark.parametrize(

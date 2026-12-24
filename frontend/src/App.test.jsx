@@ -181,6 +181,50 @@ test("the automatic refresh doesn't undo an edit", async () => {
   expect(screen.getByLabelText("Reply").value).toBe(`${BODY} Bye!`);
 });
 
+test("a tab in the background doesn't ask the server", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await openTicket();
+  const before = calls.length;
+  vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(calls).toHaveLength(before);
+  vi.restoreAllMocks();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(calls.length).toBeGreaterThan(before);
+});
+
+test("the usage page shows what the AI did and what it cost", async () => {
+  const week = {
+    days: 7,
+    runs: 1200,
+    approved: 80,
+    edited: 11,
+    rejected: 9,
+    waiting: 3,
+    handed_over: 60,
+    failed: 2,
+    tokens: 1_564_800,
+    cost_usd: 1.25,
+    ms: 5234.5,
+  };
+  const today = { ...week, days: 1, ms: null };
+  server["GET /api/usage"] = [200, { periods: [today, week], daily_tokens: 1_000_000 }];
+  await openTicket();
+  await click("Usage");
+  await screen.findByRole("columnheader", { name: "24 hours" });
+  const cells = (row) =>
+    within(screen.getByRole("row", { name: row }))
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent);
+  expect(cells(/^Drafts rejected/)).toEqual(["9", "9"]);
+  expect(cells(/^Time per email/)).toEqual(["–", "5.2 s"]);
+  expect(cells(/^Cost/)[0]).toMatch("1.25");
+  // Not "1,000,000", because the format depends on the country the computer is set to.
+  expect(screen.getByText(/The limit is/).textContent).toMatch((1_000_000).toLocaleString());
+  await userEvent.click(screen.getByRole("button", { name: /Return/ }));
+  await screen.findByRole("heading", { level: 1, name: "Return" });
+});
+
 test("an email with HTML is shown as plain text", async () => {
   const body = '<img src=x onerror="alert(1)"><b>hi</b>';
   server["GET /api/tickets/t1"] = [

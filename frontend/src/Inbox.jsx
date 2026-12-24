@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { loadMe, loadTickets, signOut } from "./api.js";
+import { isDemo, loadMe, loadTickets, signOut } from "./api.js";
+import { Tips } from "./Demo.jsx";
 import { STATUS } from "./labels.js";
 import TicketView from "./TicketView.jsx";
+import Usage from "./Usage.jsx";
 
 const TABS = [
   { label: "To review", statuses: ["needs_review"], empty: "No drafts are waiting. New ones appear here." },
@@ -20,6 +22,7 @@ export default function Inbox() {
   const [tab, setTab] = useState(TABS[0]);
   const [tickets, setTickets] = useState(null); // null until the first answer arrives
   const [selectedId, setSelectedId] = useState(null);
+  const [showUsage, setShowUsage] = useState(false);
   const [error, setError] = useState("");
 
   const refresh = useCallback(
@@ -39,6 +42,7 @@ export default function Inbox() {
     // "current" turns false when the tab changes, so a late answer can't fill the wrong list.
     let current = true;
     const update = async () => {
+      if (document.hidden) return; // a forgotten tab shouldn't keep the server busy
       const { loaded, problem } = await refresh();
       if (!current) return;
       if (loaded) setTickets(loaded);
@@ -53,10 +57,16 @@ export default function Inbox() {
   }, [refresh]);
 
   function openTab(next) {
+    setShowUsage(false);
     if (next === tab) return;
     setTab(next);
     setTickets(null);
     setSelectedId(null);
+  }
+
+  function openTicket(id) {
+    setShowUsage(false);
+    setSelectedId(id);
   }
 
   // The decided ticket stays open to show the result, but leaves the list at once.
@@ -67,11 +77,18 @@ export default function Inbox() {
   }
 
   return (
-    <div className={selectedId ? "app reading" : "app"}>
+    <div className={selectedId || showUsage ? "app reading" : "app"}>
       <header>
         <strong>HyperDesk</strong>
-        <span className="who">{me && `${me.workspace_name} · ${me.email}`}</span>
-        <button onClick={signOut}>Sign out</button>
+        {isDemo ? (
+          <span className="note">Demo with invented emails. Nothing is really sent.</span>
+        ) : (
+          <span className="who">{me && `${me.workspace_name} · ${me.email}`}</span>
+        )}
+        <button aria-pressed={showUsage} onClick={() => setShowUsage(!showUsage)}>
+          Usage
+        </button>
+        <button onClick={signOut}>{isDemo ? "Leave the demo" : "Sign out"}</button>
       </header>
 
       <nav aria-label="Tickets">
@@ -93,8 +110,8 @@ export default function Inbox() {
           {tickets?.map((ticket) => (
             <li key={ticket.id}>
               <button
-                aria-current={ticket.id === selectedId}
-                onClick={() => setSelectedId(ticket.id)}
+                aria-current={ticket.id === selectedId && !showUsage}
+                onClick={() => openTicket(ticket.id)}
               >
                 <span className="subject">{ticket.subject || "(no subject)"}</span>
                 <span className="from">{ticket.customer_email}</span>
@@ -116,7 +133,9 @@ export default function Inbox() {
       </nav>
 
       <main>
-        {selectedId ? (
+        {showUsage ? (
+          <Usage onBack={() => setShowUsage(false)} />
+        ) : selectedId ? (
           // The key gives every ticket a fresh view, so one ticket's edits never show in another.
           <TicketView
             key={selectedId}
@@ -125,7 +144,10 @@ export default function Inbox() {
             onDecided={decided}
           />
         ) : (
-          <p className="hint">Choose a ticket to read it.</p>
+          <>
+            <p className="hint">Choose a ticket to read it.</p>
+            {isDemo && <Tips />}
+          </>
         )}
       </main>
     </div>

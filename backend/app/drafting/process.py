@@ -3,9 +3,10 @@
 import logging
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -37,7 +38,7 @@ def process_ticket(session: Session, ticket_id: uuid.UUID, model: LanguageModel)
         .returning(Ticket)
     )
     if ticket is None:
-        logger.info("Ticket %s is gone or already taken", ticket_id)
+        logger.info("The ticket is gone or already taken")
         return
     run = Run(
         workspace_id=ticket.workspace_id,
@@ -53,9 +54,9 @@ def process_ticket(session: Session, ticket_id: uuid.UUID, model: LanguageModel)
         .order_by(Message.created_at.desc())
         .limit(1)
     )
-    session.commit()
-
     workspace_id = ticket.workspace_id
+    limit_reached = _tokens_today(session, workspace_id) >= get_settings().daily_tokens
+    session.commit()
 
     def find(question: str) -> list[Hit]:
         hits = search(session, workspace_id, question)
@@ -65,7 +66,10 @@ def process_ticket(session: Session, ticket_id: uuid.UUID, model: LanguageModel)
     meter = Meter(model)
     started = time.monotonic()
     try:
-        result = answer_email(f"{ticket.subject}\n\n{body}".strip(), Tools(meter, find))
+        if limit_reached:
+            result = State(handoff="The AI reached its limit for today.")
+        else:
+            result = answer_email(f"{ticket.subject}\n\n{body}".strip(), Tools(meter, find))
         _save_result(ticket, run, result)
         run.status = RunStatus.done
     except OutOfTokens:
@@ -73,7 +77,7 @@ def process_ticket(session: Session, ticket_id: uuid.UUID, model: LanguageModel)
         ticket.handoff_reason = "This ticket reached its token limit."
         run.status = RunStatus.done
     except Exception as error:  # whatever broke, the ticket must not stay in "processing"
-        logger.exception("Ticket %s failed", ticket_id)
+        logger.exception("The ticket failed")
         session.rollback()
         ticket.status = TicketStatus.failed
         run.status = RunStatus.failed
@@ -82,7 +86,25 @@ def process_ticket(session: Session, ticket_id: uuid.UUID, model: LanguageModel)
     run.output_tokens = meter.output_tokens
     run.cost_usd = _cost(meter)
     run.duration_ms = round((time.monotonic() - started) * 1000)
+    summary = {
+        "workspace_id": str(workspace_id),
+        "status": ticket.status.value,
+        "ms": run.duration_ms,
+        "input_tokens": run.input_tokens,
+        "output_tokens": run.output_tokens,
+        "cost_usd": float(run.cost_usd),
+    }
     session.commit()
+    logger.info("The AI finished a ticket", extra=summary)
+
+
+def _tokens_today(session: Session, workspace_id: uuid.UUID) -> int:
+    return session.scalar(
+        select(func.coalesce(func.sum(Run.input_tokens + Run.output_tokens), 0)).where(
+            Run.workspace_id == workspace_id,
+            Run.created_at > datetime.now(UTC) - timedelta(days=1),
+        )
+    )
 
 
 def _save_result(ticket: Ticket, run: Run, result: State) -> None:

@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 from threading import Lock
-
-from fastembed import TextEmbedding
+from typing import TYPE_CHECKING
 
 from app.config import get_settings
+
+if TYPE_CHECKING:
+    from fastembed import TextEmbedding
 
 # Changing the model means embedding every document again, and a migration if the length of its
 # vectors isn't EMBEDDING_DIMENSIONS in models.py.
@@ -18,11 +20,14 @@ _loading = Lock()
 
 
 @lru_cache
-def _load() -> TextEmbedding:
+def _load() -> "TextEmbedding":
+    # Imported here because it takes a second and 60 MB, and many processes never need it.
+    from fastembed import TextEmbedding
+
     return TextEmbedding(MODEL, cache_dir=get_settings().model_cache_dir)
 
 
-def _model() -> TextEmbedding:
+def _model() -> "TextEmbedding":
     with _loading:  # two first requests at once would otherwise load it twice
         return _load()
 

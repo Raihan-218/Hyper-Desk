@@ -84,6 +84,13 @@ textarea {
   display: block;
   resize: vertical;
 }
+a {
+  color: var(--accent);
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
 .error {
   color: var(--alarm);
 }
@@ -110,6 +117,37 @@ textarea {
   margin-top: 20px;
 }
 
+.demo {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 48px 20px 64px;
+}
+.demo h1 {
+  font-size: 2rem;
+}
+.demo h2 {
+  margin-top: 36px;
+}
+.demo li {
+  margin-bottom: 6px;
+}
+.demo .actions {
+  align-items: center;
+  margin-bottom: 14px;
+}
+.demo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.lead {
+  margin: 10px 0 24px;
+  font-size: 1.125rem;
+}
+
 .app {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(260px, 360px) minmax(0, 1fr);
@@ -119,11 +157,12 @@ textarea {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px 16px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
 }
-.who {
+.who,
+.note {
   margin-left: auto;
   color: var(--soft);
   font-size: 0.875rem;
@@ -150,7 +189,7 @@ textarea {
   padding: 4px 9px;
   font-size: 0.875rem;
 }
-.tabs [aria-pressed="true"] {
+[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
@@ -263,6 +302,26 @@ blockquote {
   white-space: pre-wrap;
 }
 
+.usage table {
+  margin-top: 20px;
+  border-collapse: collapse;
+}
+.usage th,
+.usage td {
+  padding: 8px 0 8px 24px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.usage td {
+  white-space: nowrap;
+}
+.usage tbody th {
+  padding-left: 0;
+  font-weight: normal;
+  text-align: left;
+}
+
 @media (max-width: 760px) {
   /* A phone shows the list or the ticket, not both. */
   .app {
@@ -279,10 +338,22 @@ blockquote {
   .back {
     display: block;
   }
+  .app > header {
+    flex-wrap: wrap;
+  }
+  .app > header strong {
+    margin-right: auto;
+  }
   .who {
     display: none;
   }
-  .app > header button {
-    margin-left: auto;
+  .note {
+    order: 1;
+    width: 100%;
+    margin: 0;
+  }
+  .usage th,
+  .usage td {
+    padding-left: 12px;
   }
 }

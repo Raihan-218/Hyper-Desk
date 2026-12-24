@@ -69,7 +69,7 @@ def receive_email(email: EmailWebhook, session: SessionDep) -> EmailAccepted:
         except OperationalError as error:
             # The provider will send the email again. That finds this ticket, still new, and
             # queues it then.
-            logger.exception("Ticket %s could not be queued", ticket.id)
+            logger.exception("The ticket could not be queued", extra={"ticket_id": str(ticket.id)})
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "The queue is down. Send the email again."
             ) from error
