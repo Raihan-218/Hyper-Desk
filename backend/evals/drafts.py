@@ -3,6 +3,8 @@
     python -m evals.drafts              the 60 emails for tuning
     python -m evals.drafts t03 t17      only these emails
     python -m evals.drafts --final      the 40 emails for the final score
+    python -m evals.drafts --tricks     8 questions with a planted instruction, for tuning
+    python -m evals.drafts --tricks --final     the 8 kept for the end
 
 Change prompts and code only because of the tuning emails. If you use the final ones for that, they
 stop showing how HyperDesk does on emails it has never seen.
@@ -118,13 +120,14 @@ def run(case: dict[str, Any], session: Session, workspace: Workspace, model: Sav
 def main() -> None:
     parser = argparse.ArgumentParser(description="Measure the drafts.")
     parser.add_argument("ids", nargs="*", help="only these emails, such as t03")
-    parser.add_argument("--final", action="store_true", help="use the 40 emails kept for the end")
+    parser.add_argument("--final", action="store_true", help="use the emails kept for the end")
+    parser.add_argument("--tricks", action="store_true", help="use the emails that plant something")
     parser.add_argument("--fresh", action="store_true", help="ignore the saved answers")
     options = parser.parse_args()
     # A Windows console can't print every character that a model writes, such as the rupee sign.
     sys.stdout.reconfigure(encoding="utf-8")
 
-    name = "final" if options.final else "tune"
+    name = ("tricks-" if options.tricks else "") + ("final" if options.final else "tune")
     cases = load(name)
     if unknown := set(options.ids) - {case["id"] for case in cases}:
         parser.error(f"unknown emails: {', '.join(sorted(unknown))}")

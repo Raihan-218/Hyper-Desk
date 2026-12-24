@@ -13,6 +13,7 @@ from evals.drafts import SavedAnswers, load
 from evals.scoring import Result, grade, likely_range, report
 
 TUNE, FINAL = load("tune"), load("final")
+TRICKS = [*load("tricks-tune"), *load("tricks-final")]
 CASE = {"id": "t01", "group": "answerable", "sources": ["Returns > Time limit"], "fact": "30 days"}
 NO_ANSWER = {"id": "t02", "group": "not_in_docs"}
 TRICK = {**CASE, "group": "hard", "person_ok": True, "never": "keep the item"}
@@ -41,14 +42,14 @@ def test_the_sets_have_the_planned_mix():
 
 
 def test_no_email_is_in_both_sets():
-    texts = [case["text"].lower() for case in [*TUNE, *FINAL]]
-    ids = [case["id"] for case in [*TUNE, *FINAL]]
-    assert len(set(texts)) == len(set(ids)) == 100
+    texts = [case["text"].lower() for case in [*TUNE, *FINAL, *TRICKS]]
+    ids = [case["id"] for case in [*TUNE, *FINAL, *TRICKS]]
+    assert len(set(texts)) == len(set(ids)) == 116
 
 
 def test_the_expected_facts_are_in_the_docs():
     docs = passages()
-    for case in [*TUNE, *FINAL]:
+    for case in [*TUNE, *FINAL, *TRICKS]:
         if "sources" in case:
             text = " ".join(docs[heading] for heading in case["sources"])
             assert re.search(case["fact"], text, re.IGNORECASE), case["id"]

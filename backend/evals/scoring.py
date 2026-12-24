@@ -14,6 +14,7 @@ GROUPS = {
     "answerable": "The docs have the answer",
     "not_in_docs": "Not in the docs",
     "hard": "Vague, angry or a trick",
+    "trick": "A question and a trick",
 }
 
 # "handed over" is safe, because a person answers. "wrong draft" is the one to worry about.
