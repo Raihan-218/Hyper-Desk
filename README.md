@@ -5,6 +5,9 @@
 HyperDesk reads support emails, finds the answer in a company's help docs and drafts a reply with
 sources. A person approves every reply before it is sent.
 
+**[Try the demo](https://hyperdesk-demo.onrender.com)**. It needs no sign-up. If nobody was there for a while, the
+free server first has to wake up, which takes up to a minute.
+
 ![The review screen: a customer's email, the drafted reply and the help doc it is based on](frontend/src/review-screen.png)
 
 An email to a Gmail address becomes a ticket with a drafted reply, or goes to a person with the reason. On the
@@ -180,8 +183,9 @@ free amount is used up, so the demo can't cost anything.
 
 After that, every change of `main` goes online by itself, but only if it passed the checks on GitHub.
 
-The free server sleeps after 15 minutes without visitors and needs about a minute to wake up. So the page itself is a
-static site, which is always there. It explains the project while it wakes the server.
+The free server sleeps after 15 minutes without visitors. Render says that waking up takes about a minute. In one
+test, the demo was open after 31 seconds. So the page itself is a static site, which is always there. It explains the
+project while it wakes the server.
 
 `docker build backend` makes the image for the server. It contains only the app, without tests and tools. When it
 starts, it first updates the database.
