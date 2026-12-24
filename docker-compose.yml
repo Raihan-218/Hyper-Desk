@@ -1,0 +1,37 @@
+services:
+  db:
+    # PostgreSQL with the pgvector extension, which search needs.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: hyperdesk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: hyperdesk
+    ports:
+      # 5433 on your computer, so it doesn't clash with a PostgreSQL already on 5432.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hyperdesk -d hyperdesk"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    environment:
+      DATABASE_URL: postgresql+psycopg://hyperdesk:${POSTGRES_PASSWORD}@db:5432/hyperdesk
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      # Without polling, --reload misses edits made on Windows.
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/code
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
