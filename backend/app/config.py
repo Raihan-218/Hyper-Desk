@@ -1,7 +1,7 @@
 from decimal import Decimal
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     # The email provider sends this with every webhook, to prove that it is the provider.
     webhook_secret: str = Field(min_length=32)
+
+    # The mailbox that receives and sends the emails. Without these, only the webhook works.
+    gmail_address: str | None = None
+    gmail_app_password: SecretStr | None = None
+    # Set this only for a Gmail account without private emails. Otherwise the support address
+    # needs a plus, such as you+support@gmail.com.
+    gmail_only_for_support: bool = False
 
     ollama_url: str = "http://localhost:11434"
     llm_model: str = "qwen3:4b-instruct"

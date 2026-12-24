@@ -1,6 +1,7 @@
 """A person approves or rejects a draft. This is the only code that can approve one."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, SessionDep
 from app.api.tickets import TicketDetail
-from app.models import Draft, DraftStatus, Run, Ticket, TicketStatus, User
+from app.models import Draft, DraftStatus, OutboxEmail, Run, Ticket, TicketStatus, User
 
 router = APIRouter(prefix="/drafts", tags=["drafts"])
 
@@ -41,6 +42,11 @@ def approve(
     if approval.body != draft.body:
         draft.edited_body = approval.body
     ticket.status = TicketStatus.approved
+    # Saved together with the approval, so neither can exist without the other. The mail process
+    # sends it, see mail/outbox.py.
+    ticket.delivery = OutboxEmail(
+        workspace_id=user.workspace_id, draft=draft, next_attempt_at=datetime.now(UTC)
+    )
     session.commit()
     return TicketDetail.model_validate(ticket)
 

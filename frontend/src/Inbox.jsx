@@ -5,12 +5,15 @@ import { STATUS } from "./labels.js";
 import TicketView from "./TicketView.jsx";
 
 const TABS = [
-  { label: "To review", status: "needs_review", empty: "No drafts are waiting. New ones appear here." },
-  { label: "Needs a person", status: "needs_human", empty: "No tickets need a person." },
-  { label: "Approved", status: "approved", empty: "Nothing approved yet." },
-  { label: "All", status: "", empty: "No tickets yet." },
+  { label: "To review", statuses: ["needs_review"], empty: "No drafts are waiting. New ones appear here." },
+  { label: "Needs a person", statuses: ["needs_human", "failed"], empty: "No tickets need a person." },
+  { label: "Approved", statuses: ["approved", "sent"], empty: "Nothing approved yet." },
+  { label: "All", statuses: [], empty: "No tickets yet." },
 ];
 const REFRESH_MS = 5000;
+
+const belongsIn = (tab, ticket) =>
+  tab.statuses.length === 0 || tab.statuses.includes(ticket.status);
 
 export default function Inbox() {
   const [me, setMe] = useState(null);
@@ -21,7 +24,7 @@ export default function Inbox() {
 
   const refresh = useCallback(
     () =>
-      loadTickets(tab.status).then(
+      loadTickets(tab.statuses).then(
         (loaded) => ({ loaded }),
         (problem) => ({ problem }),
       ),
@@ -59,7 +62,7 @@ export default function Inbox() {
   // The decided ticket stays open to show the result, but leaves the list at once.
   function decided(ticket) {
     setTickets((shown) =>
-      shown?.filter((other) => other.id !== ticket.id || !tab.status || tab.status === ticket.status),
+      shown?.filter((other) => other.id !== ticket.id || belongsIn(tab, ticket)),
     );
   }
 
@@ -96,7 +99,7 @@ export default function Inbox() {
                 <span className="subject">{ticket.subject || "(no subject)"}</span>
                 <span className="from">{ticket.customer_email}</span>
                 <span className="meta">
-                  {!tab.status && <span>{STATUS[ticket.status]}</span>}
+                  {tab.statuses.length !== 1 && <span>{STATUS[ticket.status]}</span>}
                   {ticket.category && <span>{ticket.category}</span>}
                   {ticket.priority === "high" && <span className="high">High priority</span>}
                   <time dateTime={ticket.created_at}>

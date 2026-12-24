@@ -48,8 +48,10 @@ export async function signIn(email, password) {
 }
 
 export const loadMe = () => request("/auth/me");
-export const loadTickets = (status) =>
-  request(`/tickets?limit=100${status ? `&status=${status}` : ""}`);
+export const loadTickets = (statuses) =>
+  request(`/tickets?limit=100${statuses.map((status) => `&status=${status}`).join("")}`);
 export const loadTicket = (id) => request(`/tickets/${id}`);
+export const retryTicket = (id) => request(`/tickets/${id}/retry`, {});
+export const markAsSent = (id) => request(`/tickets/${id}/mark-sent`, {});
 export const approveDraft = (id, body) => request(`/drafts/${id}/approve`, { body });
 export const rejectDraft = (id, reason) => request(`/drafts/${id}/reject`, { reason });

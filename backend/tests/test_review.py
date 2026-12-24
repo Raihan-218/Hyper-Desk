@@ -41,7 +41,7 @@ def test_an_agent_approves_a_draft(client, user, draft):
     assert response.status_code == 200
     ticket = response.json()
     saved = ticket["runs"][0]["draft"]
-    # Approved isn't sent. Sending comes in step 6.
+    # Approved isn't sent yet. The mail process does that.
     assert (ticket["status"], saved["status"]) == ("approved", "approved")
     assert (saved["edited_body"], saved["reviewer_email"]) == (None, user.email)
 
